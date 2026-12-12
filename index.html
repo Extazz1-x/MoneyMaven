@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoneyMaven — Мой бюджет</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#12141a; --bg2:#1a1d26; --card:#1f2330; --line:#2c3142;
+  --text:#eef0f6; --muted:#8b90a3; --acc:#4f8cff; --acc2:#3a6fd8;
+  --green:#3ddc84; --red:#ff5c6c; --yellow:#ffc94d;
+}
+*{box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;}
+body{background:var(--bg); color:var(--text); min-height:100vh;}
+header{position:sticky; top:0; z-index:10; background:rgba(18,20,26,.92); backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line); padding:12px 16px; display:flex; align-items:center; gap:12px;}
+header h1{font-size:19px; letter-spacing:.3px;}
+.hspace{flex:1;}
+#dot{width:10px; height:10px; border-radius:50%; background:var(--muted); display:inline-block; margin-right:6px; vertical-align:middle;}
+#dot.ok{background:var(--green);} #dot.pend{background:var(--yellow);} #dot.err{background:var(--red);}
+button{cursor:pointer; border:none; border-radius:10px; padding:9px 16px; font-size:14px; font-weight:600;
+  background:var(--acc); color:#fff; transition:.15s;}
+button:hover{background:var(--acc2);}
+button.ghost{background:transparent; border:1px solid var(--line); color:var(--text);}
+button.danger{background:transparent; border:1px solid var(--red); color:var(--red); padding:4px 10px; font-size:12px;}
+main{max-width:760px; margin:0 auto; padding:18px 14px 60px;}
+.card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px;}
+.card h2{font-size:15px; margin-bottom:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px;}
+.row{display:flex; gap:12px; flex-wrap:wrap;}
+.kpi{flex:1; min-width:140px; background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:12px;}
+.kpi .l{font-size:12px; color:var(--muted);} .kpi .v{font-size:21px; font-weight:700; margin-top:4px;}
+.v.plus{color:var(--green);} .v.minus{color:var(--red);}
+input,select{background:var(--bg2); border:1px solid var(--line); color:var(--text);
+  border-radius:10px; padding:10px 12px; font-size:14px; width:100%;}
+input:focus,select:focus{outline:none; border-color:var(--acc);}
+label{display:block; font-size:12px; color:var(--muted); margin:10px 0 4px;}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+@media(max-width:520px){.grid2{grid-template-columns:1fr;}}
+.btnrow{display:flex; gap:10px; margin-top:14px;}
+.btnrow button{flex:1;}
+.bar{height:8px; background:var(--bg2); border-radius:6px; overflow:hidden; margin-top:6px;}
+.bar i{display:block; height:100%; background:var(--acc); border-radius:6px; transition:width .3s;}
+.bar i.warn{background:var(--yellow);} .bar i.over{background:var(--red);}
+.catline{display:flex; justify-content:space-between; font-size:13px; margin-top:2px; color:var(--muted);}
+.op{display:flex; align-items:center; gap:12px; padding:11px 4px; border-bottom:1px solid var(--line);}
+.op:last-child{border-bottom:none;}
+.op .ic{width:34px; height:34px; border-radius:10px; background:var(--bg2); display:flex; align-items:center;
+  justify-content:center; font-size:16px; flex-shrink:0;}
+.op .tt{flex:1; min-width:0;}
+.op .tt b{display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.op .tt span{font-size:12px; color:var(--muted);}
+.op .amt{font-weight:700; white-space:nowrap;}
+.op .amt.minus{color:var(--red);} .op .amt.plus{color:var(--green);}
+.op button{padding:4px 8px; font-size:11px;}
+#loginOverlay{position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:50;}
+#loginOverlay.show{display:flex;}
+#loginBox{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px; width:min(360px,92vw); text-align:center;}
+#loginBox h3{margin-bottom:6px;} #loginBox p{font-size:13px; color:var(--muted); margin-bottom:16px;}
+#loginBox button{width:100%; margin-top:8px; display:flex; align-items:center; justify-content:center; gap:8px;}
+.gicon{width:18px; height:18px;}
+#toast{position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--card);
+  border:1px solid var(--line); padding:10px 18px; border-radius:12px; font-size:13px; display:none; z-index:60;}
+.monthnav{display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;}
+.monthnav button{padding:5px 12px; font-size:13px;}
+.empty{text-align:center; color:var(--muted); padding:22px 0; font-size:13px;}
+a{color:var(--acc);}
+</style>
+</head>
+<body>
+<header>
+  <h1>💰 MoneyMaven</h1>
+  <div class="hspace"></div>
+  <span style="font-size:12px;color:var(--muted)"><span id="dot"></span><span id="syncLabel">локально</span></span>
+  <button id="authBtn" class="ghost">Войти</button>
+</header>
+<main>
+  <div class="card">
+    <div class="monthnav">
+      <button class="ghost" id="prevM">←</button>
+      <b id="monthTitle"></b>
+      <button class="ghost" id="nextM">→</button>
+    </div>
+    <div class="row">
+      <div class="kpi"><div class="l">Доходы</div><div class="v plus" id="kpiIn">0 ₽</div></div>
+      <div class="kpi"><div class="l">Расходы</div><div class="v minus" id="kpiOut">0 ₽</div></div>
+      <div class="kpi"><div class="l">Баланс</div><div class="v" id="kpiBal">0 ₽</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Новая операция</h2>
+    <div class="grid2">
+      <div><label>Тип</label><select id="fType"><option value="out">Расход</option><option value="in">Доход</option></select></div>
+      <div><label>Сумма, ₽</label><input id="fAmt" type="number" min="1" placeholder="1000"></div>
+      <div><label>Категория</label><select id="fCat"></select></div>
+      <div><label>Дата</label><input id="fDate" type="date"></div>
+    </div>
+    <label>Комментарий</label><input id="fNote" placeholder="необязательно">
+    <div class="btnrow"><button id="fAdd">Добавить</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Лимиты по категориям</h2>
+    <div id="catsBox"></div>
+  </div>
+
+  <div class="card">
+    <h2>История операций</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="qSearch" placeholder="🔍 Поиск по названию или комментарию" style="flex:2;min-width:160px">
+      <select id="qType" style="flex:1;min-width:110px">
+        <option value="all">Все типы</option><option value="out">Расходы</option><option value="in">Доходы</option>
+      </select>
+      <select id="qCat" style="flex:1;min-width:130px"><option value="all">Все категории</option></select>
+    </div>
+    <div id="opsBox"></div>
+  </div>
+</main>
+
+<div id="loginOverlay">
+  <div id="loginBox">
+    <h3>Вход в MoneyMaven</h3>
+    <p>Данные будут храниться в облаке и синхронизироваться между вашими устройствами и друзьями, с которыми вы поделитесь доступом.</p>
+    <button id="btnGoogle">
+      <svg class="gicon" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.4 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.4 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+      Войти через Google
+    </button>
+    <button class="ghost" id="btnMagic">Ссылка на e-mail</button>
+    <button class="ghost" id="btnClose" style="margin-top:14px">Закрыть</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const SB_URL='https://qmzxhiabrxemgsxkibhl.supabase.co';
+const SB_KEY='sb_publishable_2E_bVseJiap_Sws1vEKAyw_POjD1vI1';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+
+const DEF_CATS=[
+  {id:'food',  name:'Еда',        ico:'🍔', limit:15000},
+  {id:'trans', name:'Транспорт',  ico:'🚌', limit:3000},
+  {id:'games', name:'Игры',       ico:'🎮', limit:5000},
+  {id:'clothes',name:'Одежда',    ico:'👕', limit:5000},
+  {id:'other', name:'Прочее',     ico:'📦', limit:5000},
+];
+
+let S={ops:[],cats:[]};
+try{ const raw=localStorage.getItem('mm_data'); if(raw) S=JSON.parse(raw); }catch(e){}
+if(!S.ops) S.ops=[]; if(!S.cats||!S.cats.length) S.cats=JSON.parse(JSON.stringify(DEF_CATS));
+let user=null, viewMonth=new Date();
+
+/* ---------- сервис ---------- */
+function save(){
+  localStorage.setItem('mm_data',JSON.stringify(S));
+  if(!user) return;
+  setDot('pend','отправка…');
+  clearTimeout(save._t);
+  save._t=setTimeout(pushCloud,700);
+}
+async function pushCloud(){
+  try{
+    const row={user_id:user.id,data:S,updated_at:new Date().toISOString()};
+    const {error}=await sb.from('budgets').upsert(row);
+    if(error) throw error;
+    setDot('ok','в облаке');
+  }catch(e){ setDot('err','ошибка сети'); }
+}
+async function pullCloud(){
+  if(!user) return;
+  const {data,error}=await sb.from('budgets').select('data').eq('user_id',user.id).maybeSingle();
+  if(error) return setDot('err','ошибка сети');
+  if(data&&data.data){ S=data.data; if(!S.ops)S.ops=[]; if(!S.cats||!S.cats.length)S.cats=JSON.parse(JSON.stringify(DEF_CATS)); }
+  save(); renderAll();
+}
+function setDot(cls,label){ const d=document.getElementById('dot'); d.className=cls;
+  document.getElementById('syncLabel').textContent = user?label:'локально'; }
+
+/* ---------- авторизация ---------- */
+async function initAuth(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(session){ setUser(session.user); }
+  sb.auth.onAuthStateChange((ev,sess)=>{ if(ev==='SIGNED_IN'&&sess) setUser(sess.user);
+    if(ev==='SIGNED_OUT'){ user=null; setDot('','локально'); updateAuthBtn(); }});
+}
+function setUser(u){ user=u; updateAuthBtn(); setDot('ok','в облаке'); pullCloud(); }
+function updateAuthBtn(){
+  const b=document.getElementById('authBtn');
+  b.textContent = user? (user.email||'выйти') : 'Войти';
+}
+document.getElementById('authBtn').onclick=()=>{ if(user){ if(confirm('Выйти из аккаунта?')) sb.auth.signOut(); }
+  else document.getElementById('loginOverlay').classList.add('show'); };
+document.getElementById('btnClose').onclick=()=>document.getElementById('loginOverlay').classList.remove('show');
+document.getElementById('btnGoogle').onclick=async()=>{
+  const {error}=await sb.auth.signInWithOAuth({provider:'google',
+    options:{redirectTo:location.origin+location.pathname}});
+  if(error) toast('Ошибка входа: '+error.message);
+};
+document.getElementById('btnMagic').onclick=async()=>{
+  const email=prompt('Введите e-mail — придёт ссылка для входа:');
+  if(!email) return;
+  const {error}=await sb.auth.signInWithOtp({email,options:{redirectTo:location.origin+location.pathname}});
+  toast(error?('Ошибка: '+error.message):'Ссылка отправлена на почту!');
+  document.getElementById('loginOverlay').classList.remove('show');
+};
+
+/* ---------- утилиты ---------- */
+function fmt(n){ return Number(n||0).toLocaleString('ru-RU')+' ₽'; }
+function toast(t){ const el=document.getElementById('toast'); el.textContent=t; el.style.display='block';
+  clearTimeout(toast._t); toast._t=setTimeout(()=>el.style.display='none',2500); }
+function monthKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function curCat(){ return S.cats.find(c=>c.id===document.getElementById('fCat').value); }
+
+/* ---------- рендер ---------- */
+function renderAll(){ fillCats(); renderKPI(); renderBars(); renderOps(); }
+
+function fillCats(){
+  const sel=document.getElementById('fCat'), q=document.getElementById('qCat');
+  const keep1=sel.value, keep2=q.value;
+  sel.innerHTML=S.cats.map(c=>`<option value="${c.id}">${c.ico} ${c.name}</option>`).join('');
+  q.innerHTML='<option value="all">Все категории</option>'+S.cats.map(c=>`<option value="${c.id}">${c.ico} ${c.name}</option>`).join('');
+  sel.value=S.cats.some(c=>c.id===keep1)?keep1:S.cats[0].id;
+  q.value=keep2||'all';
+}
+
+function renderKPI(){
+  const m=monthKey(viewMonth);
+  let inc=0,out=0;
+  S.ops.forEach(o=>{ if(monthKey(new Date(o.date))===m){ o.type==='in'?inc+=o.amount:out+=o.amount; }});
+  document.getElementById('monthTitle').textContent=viewMonth.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+  document.getElementById('kpiIn').textContent=fmt(inc);
+  document.getElementById('kpiOut').textContent=fmt(out);
+  const b=document.getElementById('kpiBal'); b.textContent=fmt(inc-out);
+  b.className='v '+(inc-out<0?'minus':(inc-out>0?'plus':''));
+}
+
+function renderBars(){
+  const m=monthKey(viewMonth);
+  const spent={};
+  S.ops.forEach(o=>{ if(o.type==='out'&&monthKey(new Date(o.date))===m) spent[o.cat]=(spent[o.cat]||0)+o.amount; });
+  document.getElementById('catsBox').innerHTML=S.cats.map(c=>{
+    const s=spent[c.id]||0, lim=c.limit||0, pct=lim?Math.min(100,Math.round(s/lim*100)):0;
+    const cls=pct>=100?'over':(pct>=80?'warn':'');
+    return `<div style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b style="font-size:14px">${c.ico} ${c.name}</b>
+        <span style="font-size:13px;color:var(--muted)">${fmt(s)} / <input type="number" style="width:86px;padding:3px 6px;font-size:12px;background:var(--bg2);border:1px solid var(--line);border-radius:6px;color:var(--text)" value="${lim}" onchange="setLimit('${c.id}',this.value)"> ₽ <span style="color:${cls==='over'?'var(--red)':cls==='warn'?'var(--yellow)':'var(--green)'}">${pct}%</span></span>
+      </div>
+      <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div>
+    </div>`;
+  }).join('');
+}
+function setLimit(id,v){ const c=S.cats.find(x=>x.id===id); if(c){ c.limit=Math.max(0,+v||0); save(); renderBars(); } }
+
+function renderOps(){
+  const m=monthKey(viewMonth);
+  const q=document.getElementById('qSearch').value.toLowerCase().trim();
+  const ft=document.getElementById('qType').value, fc=document.getElementById('qCat').value;
+  let list=S.ops.filter(o=>monthKey(new Date(o.date))===m);
+  if(ft!=='all') list=list.filter(o=>o.type===ft);
+  if(fc!=='all') list=list.filter(o=>o.cat===fc);
+  if(q) list=list.filter(o=>(o.note||'').toLowerCase().includes(q)||(catName(o.cat)||'').toLowerCase().includes(q));
+  list.sort((a,b)=>new Date(b.date)-new Date(a.date));
+  document.getElementById('opsBox').innerHTML = list.length? list.map(o=>{
+    const c=S.cats.find(x=>x.id===o.cat)||{ico:'📦',name:'—'};
+    return `<div class="op">
+      <div class="ic">${c.ico}</div>
+      <div class="tt"><b>${c.name}</b><span>${new Date(o.date).toLocaleDateString('ru-RU')}${o.note?' · '+o.note:''}</span></div>
+      <div class="amt ${o.type==='in'?'plus':'minus'}">${o.type==='in'?'+':'−'}${fmt(o.amount)}</div>
+      <button class="danger" onclick="delOp('${o.id}')">✕</button>
+    </div>`;
+  }).join('') : '<div class="empty">В этом месяце операций нет</div>';
+}
+function catName(id){ const c=S.cats.find(x=>x.id===id); return c?c.name:''; }
+
+/* ---------- действия ---------- */
+document.getElementById('fAdd').onclick=()=>{
+  const amt=Math.round(+document.getElementById('fAmt').value);
+  if(!amt||amt<=0) return toast('Введите сумму');
+  const op={id:Date.now()+'_'+Math.random().toString(36).slice(2,7),
+    type:document.getElementById('fType').value, amount:amt,
+    cat:document.getElementById('fCat').value,
+    date:document.getElementById('fDate').value||new Date().toISOString().slice(0,10),
+    note:document.getElementById('fNote').value.trim()};
+  S.ops.push(op);
+  document.getElementById('fAmt').value=''; document.getElementById('fNote').value='';
+  const c=curCat();
+  if(op.type==='out'&&c&&c.limit&&spentThisMonth(c.id)+amt>c.limit) toast(`⚠️ Лимит «${c.name}» превышен!`);
+  save(); renderAll();
+};
+function spentThisMonth(catId){ const m=monthKey(new Date());
+  return S.ops.filter(o=>o.type==='out'&&o.cat===catId&&monthKey(new Date(o.date))===m).reduce((s,o)=>s+o.amount,0); }
+window.delOp=id=>{ S.ops=S.ops.filter(o=>o.id!==id); save(); renderAll(); };
+
+document.getElementById('prevM').onclick=()=>{ viewMonth.setMonth(viewMonth.getMonth()-1); renderAll(); };
+document.getElementById('nextM').onclick=()=>{ viewMonth.setMonth(viewMonth.getMonth()+1); renderAll(); };
+['qSearch','qType','qCat'].forEach(id=>document.getElementById(id).addEventListener('input',renderOps));
+document.getElementById('fDate').value=new Date().toISOString().slice(0,10);
+
+/* ---------- старт ---------- */
+initAuth();
+setDot('','локально');
+renderAll();
+</script>
+</body>
+</html>
